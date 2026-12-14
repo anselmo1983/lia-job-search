@@ -17,3 +17,14 @@
 - Use exclusivamente fixtures sintéticas para demonstração. Dados pessoais, credenciais, CVs e artefatos de candidatura individuais não pertencem ao repositório público.
 - Não trate descoberta, aprovação de rascunho, envio real e resposta como o mesmo estado. Não envie candidaturas durante validação documental.
 - Para release ou rollback: vincular SHA, job de CI e artefato anterior quando identificado. Quando não houver evidência, registrar `NÃO VERIFICADO`. Não criar manifestos ou checksums vazios.
+
+## Reconciliação de capacidades
+
+| Capacidade | Evidência em `d396aae` | Limite |
+|---|---|---|
+| Avaliar fit de vagas | [Ranqueador](../app/api/jobs/rank/route.ts) importa o adaptador de inferência server-side. | Código não comprova disponibilidade ou qualidade do ranking em ambiente ativo. |
+| Preparar aplicação | [Rota de candidatura](../app/api/apply/route.ts) prepara documentos e revisão, com sessão exigida. | Documentos preparados não são uma candidatura entregue. |
+| Preencher campos | [Rota de autofill](../app/api/apply/autofill/route.ts) gera valores para os campos. | Não comprova preenchimento em navegador, envio a ATS ou recibo. |
+| Envio a ATS e acompanhamento | Nenhuma evidência de submissão externa nas rotas acima. | Separar aprovação humana, transmissão a ATS e recibo independente; não promover com base em status interno. |
+
+O roadmap operacional e as verificações de runtime são mantidos fora deste repositório público. Este índice mapeia apenas referências verificáveis no código público e não relata dados de candidatos, histórico privado ou topologia.
