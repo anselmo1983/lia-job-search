@@ -1,9 +1,4 @@
----
-name: claude-flow-memory
-description: Interact with Claude-Flow memory system
----
-
-# 🧠 Claude-Flow Memory System
+# /claude-flow-memory - Interact with Claude-Flow memory system
 
 The memory system provides persistent storage for cross-session and cross-agent collaboration with CRDT-based conflict resolution.
 

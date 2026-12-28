@@ -1,9 +1,4 @@
----
-name: claude-flow-help
-description: Show Claude-Flow commands and usage
----
-
-# Claude-Flow Commands
+# /claude-flow-help - Show Claude-Flow commands and usage
 
 ## 🌊 Claude-Flow: Agent Orchestration Platform
 
