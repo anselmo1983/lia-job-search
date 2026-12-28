@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireSession, getServerSession } from "@/lib/auth/server"
-import { getProfileSync, syncCandidateProfile } from "@/lib/db/profile-sync"
+import { getCandidateProfile, syncCandidateProfile } from "@/lib/db/profile-sync"
 
 export const dynamic = "force-dynamic"
 
@@ -9,7 +9,7 @@ export async function GET() {
   if (unauthorized) return unauthorized
 
   try {
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
     if (!profile) {
       return NextResponse.json({ error: "Perfil do candidato não encontrado" }, { status: 404 })
     }
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Sessão inválida" }, { status: 401 })
     }
 
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
     if (!profile) {
       return NextResponse.json({ error: "Perfil não encontrado" }, { status: 404 })
     }
@@ -120,7 +120,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Sessão inválida" }, { status: 401 })
     }
 
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
     if (!profile) {
       return NextResponse.json({ error: "Perfil não encontrado" }, { status: 404 })
     }

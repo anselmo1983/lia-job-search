@@ -13,14 +13,13 @@ async function loadCandidateProfileText(givenProfile?: string): Promise<string> 
     return givenProfile.trim()
   }
 
-  // 1. Tenta carregar do banco SQLite (tabela profile)
+  // 1. Tenta carregar do Supabase via adapter (tabela profile)
   try {
-    const { getDb } = await import("@/lib/db")
+    const { getProfileRow } = await import("@/lib/db/profile-sync")
     const { getServerSession } = await import("@/lib/auth/server")
     const session = await getServerSession()
     if (session?.user?.id) {
-      const db = getDb()
-      const profileRow = db.prepare("SELECT * FROM profile WHERE user_id = ?").get(session.user.id) as any
+      const profileRow = await getProfileRow(session.user.id)
       if (profileRow?.structured_json) {
         return profileRow.structured_json
       }

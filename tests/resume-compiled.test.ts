@@ -1,5 +1,5 @@
 import assert from "node:assert"
-import { getDb } from "../lib/db"
+import { startFakeAdapter } from "./helpers/fake-adapter"
 import { CandidateProfileSchema } from "../lib/db/profile-schema"
 import { compileResumeDocument } from "../lib/services/resume-compiler"
 import { applyJsonPatch } from "../lib/services/resume-patch"
@@ -13,7 +13,8 @@ import {
   deleteCompiledResume,
 } from "../lib/db/resume-repository"
 
-function runTests() {
+async function runTests() {
+  await startFakeAdapter()
   console.log("Iniciando testes de Engenharia Reversa Resume Schema, Editor e Compilação...")
 
   // 1. Perfil Mock Canônico
@@ -94,24 +95,18 @@ function runTests() {
   assert.ok(patchedDocument.sections.skills.primary.includes("Rust"))
   console.log("✓ Motor de JSON Patch (RFC 6902) validado com sucesso.")
 
-  // 5. Teste de Persistência SQLite & Rollback de Versões
-  const db = getDb()
+  // 5. Teste de Persistência via adapter (fake) & Rollback de Versões
   const testUserId = "user-test-" + Date.now()
 
-  // Inserir usuário dummy para satisfazer FK
-  db.prepare(
-    "INSERT OR IGNORE INTO user (id, name, email, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)"
-  ).run(testUserId, "Test User", `${testUserId}@example.com`, Date.now(), Date.now())
-
-  const created = createCompiledResume(testUserId, compiledDoc, "user", "Versão inicial de teste")
+  const created = await createCompiledResume(testUserId, compiledDoc, "user", "Versão inicial de teste")
   assert.strictEqual(created.version.versionNumber, 1)
 
-  const retrieved = getCompiledResume(created.resume.id)
+  const retrieved = await getCompiledResume(created.resume.id)
   assert.ok(retrieved)
   assert.strictEqual(retrieved?.basics.fullName, "Anselmo Teste")
 
   // Aplicar nova versão no repositório
-  const version2 = updateCompiledResumeWithPatch(
+  const version2 = await updateCompiledResumeWithPatch(
     created.resume.id,
     patchOps,
     patchedDocument,
@@ -121,22 +116,21 @@ function runTests() {
   assert.ok(version2)
   assert.strictEqual(version2?.versionNumber, 2)
 
-  const versionsList = listResumeVersions(created.resume.id)
+  const versionsList = await listResumeVersions(created.resume.id)
   assert.strictEqual(versionsList.length, 2)
 
   // Reverter para a Versão 1 (Rollback)
-  const rollbackVersion = rollbackResumeToVersion(created.resume.id, 1, "user")
+  const rollbackVersion = await rollbackResumeToVersion(created.resume.id, 1, "user")
   assert.ok(rollbackVersion)
   assert.strictEqual(rollbackVersion?.versionNumber, 3)
 
-  const docAfterRollback = getCompiledResume(created.resume.id)
+  const docAfterRollback = await getCompiledResume(created.resume.id)
   assert.strictEqual(docAfterRollback?.basics.headline, "Staff Software Engineer")
-  console.log("✓ Persistência SQLite, Versionamento e Rollback validados com sucesso.")
+  console.log("✓ Persistência via adapter, Versionamento e Rollback validados com sucesso.")
 
   // Clean up
-  deleteCompiledResume(created.resume.id)
-  db.prepare("DELETE FROM user WHERE id = ?").run(testUserId)
+  await deleteCompiledResume(created.resume.id)
   console.log("✓ Cleanup concluído. Todos os testes de Resume Schema & Compiler PASSARAM!")
 }
 
-runTests()
+runTests().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1) })

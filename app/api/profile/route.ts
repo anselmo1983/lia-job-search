@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server"
-import { getDb } from "@/lib/db"
 import { requireSession, getServerSession } from "@/lib/auth/server"
-import { runLegacyMigration } from "@/lib/db/legacy-migration"
-import { syncCandidateProfile } from "@/lib/db/profile-sync"
+import { getProfileRow, syncCandidateProfile } from "@/lib/db/profile-sync"
 import { CandidateProfileSchema } from "@/lib/db/profile-schema"
 
 export async function GET() {
@@ -15,14 +13,9 @@ export async function GET() {
       return NextResponse.json({ error: "Sessão inválida" }, { status: 401 })
     }
 
-    const db = getDb()
-    let profileRow = db.prepare("SELECT * FROM profile WHERE user_id = ?").get(session.user.id) as any
-
-    if (!profileRow) {
-      // Tenta migração legado se nenhum perfil SQLite existir
-      await runLegacyMigration()
-      profileRow = db.prepare("SELECT * FROM profile WHERE user_id = ?").get(session.user.id) as any
-    }
+    // legacy-migration aposentada no refactor 2026-12-27: profile ja
+    // vive no Supabase (migracao feita e provada no cutover).
+    const profileRow = await getProfileRow(session.user.id)
 
     if (profileRow) {
       let structured = null

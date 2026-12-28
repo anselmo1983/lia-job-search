@@ -1,7 +1,5 @@
 import assert from "node:assert"
 import { CandidateProfileSchema, CandidateProfile } from "../lib/db/profile-schema"
-import { syncCandidateProfile } from "../lib/db/profile-sync"
-import { getDb } from "../lib/db"
 
 async function runTests() {
   console.log("Running Candidate Profile Canônico tests...")

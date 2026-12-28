@@ -17,7 +17,7 @@ export async function POST(
     if (draftDoc) {
       targetDoc = ResumeDocumentSchema.parse(draftDoc)
     } else {
-      targetDoc = getCompiledResume(id)
+      targetDoc = await getCompiledResume(id)
     }
 
     if (!targetDoc) {

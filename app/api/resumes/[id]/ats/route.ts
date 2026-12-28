@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { getDb } from "@/lib/db"
+import { getById } from "@/lib/db/adapter-client"
 import { getCompiledResume } from "@/lib/db/resume-repository"
 import { calculateResumeDocumentAtsMatch } from "@/lib/services/tailoring-engine"
 
@@ -12,7 +12,7 @@ export async function POST(
     const body = await request.json().catch(() => ({}))
     const { jobDescription, jobId } = body
 
-    const resumeDoc = getCompiledResume(id)
+    const resumeDoc = await getCompiledResume(id)
     if (!resumeDoc) {
       return NextResponse.json({ error: "Currículo não encontrado" }, { status: 404 })
     }
@@ -20,12 +20,9 @@ export async function POST(
     let targetDescription = jobDescription || ""
 
     if (!targetDescription && jobId) {
-      const db = getDb()
-      const jobRow = db
-        .prepare("SELECT description FROM jobs WHERE id = ?")
-        .get(jobId) as { description: string } | undefined
-      if (jobRow) {
-        targetDescription = jobRow.description
+      const jobRow = await getById("jobs", jobId)
+      if (jobRow?.description) {
+        targetDescription = jobRow.description as string
       }
     }
 

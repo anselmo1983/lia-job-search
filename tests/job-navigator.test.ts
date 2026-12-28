@@ -2,22 +2,22 @@ import assert from "node:assert"
 import { canonicalJobUrl, generateUrlHash, generateContentHash } from "../lib/services/discovery-service"
 import { calculateJobFit } from "../lib/services/matching-engine"
 import { transitionJobStatus, transitionJobsInBulk, getJobTransitionHistory } from "../lib/services/job-transition-service"
-import { getDb } from "../lib/db"
+import { insert } from "../lib/db/adapter-client"
+import { startFakeAdapter } from "./helpers/fake-adapter"
 import { CandidateProfileSchema } from "../lib/db/profile-schema"
 
-function runJobNavigatorTests() {
+async function runJobNavigatorTests() {
+  const fake = await startFakeAdapter()
   console.log("=== INICIANDO TESTES DO BENCHMARK JOBNAVIGATOR ===")
 
   const testJobId = "test_jn_job_123"
-  const db = getDb()
-
-  // Clean state
-  db.prepare("DELETE FROM job_status_history WHERE job_id = ?").run(testJobId)
-  db.prepare("DELETE FROM jobs WHERE id = ?").run(testJobId)
-  db.prepare(`
-    INSERT INTO jobs (id, source, source_url, company, title, location, description, status)
-    VALUES (?, 'linkedin', 'https://linkedin.com/jobs/view/12345?utm_source=google#apply', 'Tech Corp', 'Senior Full Stack Engineer', 'Remote - Brazil', 'React TypeScript Node AWS', 'discovered')
-  `).run(testJobId)
+  await insert("jobs", {
+    id: testJobId, source: "linkedin",
+    source_url: "https://linkedin.com/jobs/view/12345?utm_source=google#apply",
+    company: "Tech Corp", title: "Senior Full Stack Engineer",
+    location: "Remote - Brazil", description: "React TypeScript Node AWS",
+    status: "discovered",
+  })
 
   // Test 1: Canonicalização de URL
   const rawUrl = "https://BR.indeed.com/viewjob?jk=99999&utm_source=linkedin&utm_campaign=hiring#apply"
@@ -78,17 +78,17 @@ function runJobNavigatorTests() {
   console.log(`✓ Teste 3: Fit & Score Report passou com sucesso (Score: ${fit.score}/100)`)
 
   // Test 4: Transição de Status & Audit Trail
-  const res1 = transitionJobStatus(testJobId, "bookmarked", "user", "Salvo pelo usuário")
+  const res1 = await transitionJobStatus(testJobId, "bookmarked", "user", "Salvo pelo usuário")
   assert.strictEqual(res1.success, true, "Transição 1 deve ter sucesso")
   assert.strictEqual(res1.fromStatus, "discovered")
   assert.strictEqual(res1.toStatus, "bookmarked")
 
-  const res2 = transitionJobStatus(testJobId, "applied", "agent", "Candidatura automática enviada")
+  const res2 = await transitionJobStatus(testJobId, "applied", "agent", "Candidatura automática enviada")
   assert.strictEqual(res2.success, true, "Transição 2 deve ter sucesso")
   assert.strictEqual(res2.fromStatus, "bookmarked")
   assert.strictEqual(res2.toStatus, "applied")
 
-  const history = getJobTransitionHistory(testJobId)
+  const history = await getJobTransitionHistory(testJobId)
   assert.strictEqual(history.length, 2, "Devem ser registrados 2 eventos de auditoria")
   assert.strictEqual(history[0].toStatus, "applied")
   assert.strictEqual(history[0].actor, "agent")
@@ -97,10 +97,10 @@ function runJobNavigatorTests() {
   console.log("✓ Teste 4: Transição de Status & Audit Trail passou com sucesso")
 
   // Test 5: Transição em Lote (Bulk)
-  const bulkRes = transitionJobsInBulk([testJobId], "archived", "user", "Arquivado em lote")
+  const bulkRes = await transitionJobsInBulk([testJobId], "archived", "user", "Arquivado em lote")
   assert.strictEqual(bulkRes.updatedCount, 1, "Uma vaga deve ser atualizada em lote")
 
-  const updatedHistory = getJobTransitionHistory(testJobId)
+  const updatedHistory = await getJobTransitionHistory(testJobId)
   assert.strictEqual(updatedHistory[0].toStatus, "archived")
   assert.strictEqual(updatedHistory[0].notes, "Arquivado em lote")
   console.log("✓ Teste 5: Transição em Lote (Bulk) passou com sucesso")
@@ -108,4 +108,4 @@ function runJobNavigatorTests() {
   console.log("\n🎉 TODOS OS TESTES DO JOBNAVIGATOR PASSARAM COM SUCESSO!")
 }
 
-runJobNavigatorTests()
+runJobNavigatorTests().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1) })

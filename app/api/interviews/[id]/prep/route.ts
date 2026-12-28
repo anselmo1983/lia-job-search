@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
-import { getDb } from "@/lib/db"
-import { getProfileSync } from "@/lib/db/profile-sync"
+import { getById } from "@/lib/db/adapter-client"
+import { getCandidateProfile } from "@/lib/db/profile-sync"
 import {
   generateInterviewPrepGuide,
   getInterview,
@@ -13,12 +13,12 @@ export async function POST(
 ) {
   try {
     const { id } = await params
-    const interview = getInterview(id)
+    const interview = await getInterview(id)
     if (!interview) {
       return NextResponse.json({ error: "Entrevista não encontrada" }, { status: 404 })
     }
 
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
     if (!profile) {
       return NextResponse.json(
         { error: "Perfil do candidato não encontrado para gerar o guia" },
@@ -28,11 +28,8 @@ export async function POST(
 
     let jobDescription = ""
     if (interview.jobId) {
-      const db = getDb()
-      const jobRow = db
-        .prepare("SELECT description FROM jobs WHERE id = ?")
-        .get(interview.jobId) as { description: string } | undefined
-      if (jobRow) jobDescription = jobRow.description
+      const jobRow = await getById("jobs", interview.jobId)
+      if (jobRow?.description) jobDescription = jobRow.description as string
     }
 
     const prepGuide = generateInterviewPrepGuide(
@@ -40,7 +37,7 @@ export async function POST(
       profile
     )
 
-    const updated = updateInterview(id, { prepGuide })
+    const updated = await updateInterview(id, { prepGuide })
 
     return NextResponse.json({
       success: true,

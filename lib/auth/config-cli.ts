@@ -10,7 +10,7 @@ import { COOKIE_PREFIX, getAuthBaseURL } from "@/lib/auth/config"
  *
  * O arquivo canônico em runtime é `lib/auth/server.ts`.
  */
-const AUTH_DB_PATH = dataPath("auth", "auth.db")
+const AUTH_DB_PATH = dataPath("database", "lia.db")
 
 export const auth = betterAuth({
   baseURL: getAuthBaseURL(),

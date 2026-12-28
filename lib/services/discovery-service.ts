@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import crypto from "node:crypto"
-import { getDb } from "@/lib/db"
+import { insert, upsert } from "@/lib/db/adapter-client"
 import type { CanonicalJob } from "../types/canonical-job"
 import { normalizeJob } from "../canonical/normalizer"
 import { deduplicate } from "../canonical/deduplication"
@@ -276,55 +276,34 @@ export async function runMultiSourceDiscovery(query: string, location: string) {
     diagnostics.push({ portal: adapter.name, tier: adapter.tier, enabled: true, failed, returned })
   }
 
-  // Persistência em Lote com Transação Atômica no SQLite
+  // Persistencia em lote via adapter sequencial idempotente: upsert por
+  // id (update so title/company/location/work_mode, como o ON CONFLICT
+  // antigo) e history apenas quando a vaga e nova — o SQLite inseria
+  // history duplicado a cada redescoberta.
   try {
-    const db = getDb()
-    const stmtInsertJob = db.prepare(`
-      INSERT INTO jobs (id, external_id, source, source_url, company, title, location, work_mode, description, published_at, content_hash, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        title = excluded.title,
-        company = excluded.company,
-        location = excluded.location,
-        work_mode = excluded.work_mode,
-        updated_at = datetime('now')
-    `)
-
-    const stmtHistory = db.prepare(`
-      INSERT INTO job_status_history (id, job_id, from_status, to_status, actor, notes)
-      VALUES (?, ?, NULL, 'discovered', 'agent', ?)
-    `)
-
-    const transaction = db.transaction((jobs: CanonicalJob[]) => {
-      for (const job of jobs) {
-        const locStr = job.locations[0]?.rawLocation || [job.locations[0]?.city, job.locations[0]?.state, job.locations[0]?.country].filter(Boolean).join(", ") || ""
-        const tier = (job.provenance[0]?.metadata as any)?.tier || "tier1_aggregator"
-        const mode = job.workplaceType && job.workplaceType !== "unknown" ? job.workplaceType : null
-
-        stmtInsertJob.run(
-          job.id,
-          job.sourceJobId || null,
-          job.source,
-          job.canonicalUrl || job.sourceUrl,
-          job.company.name,
-          job.title,
-          locStr,
-          mode,
-          job.descriptionRaw,
-          job.publishedAt || null,
-          job.fingerprints.contentHash || null,
-          "discovered"
-        )
-
+    for (const job of canonicalJobs) {
+      const locStr = job.locations[0]?.rawLocation || [job.locations[0]?.city, job.locations[0]?.state, job.locations[0]?.country].filter(Boolean).join(", ") || ""
+      const tier = (job.provenance[0]?.metadata as any)?.tier || "tier1_aggregator"
+      const mode = job.workplaceType && job.workplaceType !== "unknown" ? job.workplaceType : null
+      const { action } = await upsert("jobs", {
+        id: job.id, external_id: job.sourceJobId || null, source: job.source,
+        source_url: job.canonicalUrl || job.sourceUrl, company: job.company.name,
+        title: job.title, location: locStr, work_mode: mode,
+        description: job.descriptionRaw, published_at: job.publishedAt || null,
+        content_hash: job.fingerprints.contentHash || null, status: "discovered",
+      }, ["id"], { updateCols: ["title", "company", "location", "work_mode"] })
+      if (action === "inserted") {
         try {
-          stmtHistory.run(`hist_${crypto.randomUUID()}`, job.id, `Vaga descoberta via ${job.source} (Tier: ${tier})`)
+          await insert("history", {
+            id: `hist_${crypto.randomUUID()}`, job_id: job.id,
+            from_status: null, to_status: "discovered", actor: "agent",
+            notes: `Vaga descoberta via ${job.source} (Tier: ${tier})`,
+          })
         } catch {}
       }
-    })
-
-    transaction(canonicalJobs)
+    }
   } catch (err) {
-    console.error("Erro ao persistir vagas descobertas no SQLite:", err)
+    console.error("Erro ao persistir vagas descobertas via adapter:", err)
   }
 
   return { results: canonicalJobs, sourceDiagnostics: diagnostics }

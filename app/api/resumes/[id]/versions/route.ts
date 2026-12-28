@@ -8,7 +8,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const versions = listResumeVersions(id)
+    const versions = await listResumeVersions(id)
     return NextResponse.json({ versions })
   } catch (error: any) {
     return NextResponse.json(
@@ -35,7 +35,7 @@ export async function POST(
       )
     }
 
-    const version = rollbackResumeToVersion(
+    const version = await rollbackResumeToVersion(
       id,
       targetVersionNumber,
       session?.user?.email || "user"

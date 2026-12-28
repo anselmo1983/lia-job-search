@@ -14,7 +14,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const resume = getCompiledResume(id)
+    const resume = await getCompiledResume(id)
     if (!resume) {
       return NextResponse.json({ error: "Currículo não encontrado" }, { status: 404 })
     }
@@ -34,7 +34,7 @@ export async function PATCH(
   try {
     const { id } = await params
     const session = await getServerSession()
-    const currentDoc = getCompiledResume(id)
+    const currentDoc = await getCompiledResume(id)
 
     if (!currentDoc) {
       return NextResponse.json({ error: "Currículo não encontrado" }, { status: 404 })
@@ -58,7 +58,7 @@ export async function PATCH(
     const summary = changeSummary || generatePatchSummary(validPatches)
 
     // Persistir nova versão e snapshot
-    const version = updateCompiledResumeWithPatch(
+    const version = await updateCompiledResumeWithPatch(
       id,
       validPatches,
       patchedDocument,
@@ -85,7 +85,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
-    const success = deleteCompiledResume(id)
+    const success = await deleteCompiledResume(id)
     if (!success) {
       return NextResponse.json({ error: "Currículo não encontrado" }, { status: 404 })
     }
