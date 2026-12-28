@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server"
 import { transitionJobsInBulk } from "@/lib/services/job-transition-service"
-import { getDb } from "@/lib/db"
 import { evaluateAndSaveJobFit } from "@/lib/services/matching-engine"
-import { getProfileSync } from "@/lib/db/profile-sync"
+import { getCandidateProfile } from "@/lib/db/profile-sync"
 
 export async function POST(req: Request) {
   try {
@@ -18,7 +17,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "targetStatus é obrigatório para action update_status." }, { status: 400 })
       }
 
-      const result = transitionJobsInBulk(jobIds, targetStatus, "user", notes || "Atualização via ação em lote")
+      const result = await transitionJobsInBulk(jobIds, targetStatus, "user", notes || "Atualização via ação em lote")
       return NextResponse.json({
         success: true,
         action,
@@ -27,14 +26,14 @@ export async function POST(req: Request) {
     }
 
     if (action === "rescore") {
-      const profile = getProfileSync()
+      const profile = await getCandidateProfile()
       if (!profile) {
         return NextResponse.json({ error: "Perfil do candidato não encontrado para recálculo de fit." }, { status: 404 })
       }
 
       let rescoredCount = 0
       for (const id of jobIds) {
-        const fit = evaluateAndSaveJobFit(id, profile)
+        const fit = await evaluateAndSaveJobFit(id, profile)
         if (fit) rescoredCount++
       }
 
@@ -46,7 +45,7 @@ export async function POST(req: Request) {
     }
 
     if (action === "archive") {
-      const result = transitionJobsInBulk(jobIds, "archived", "user", "Arquivamento em lote")
+      const result = await transitionJobsInBulk(jobIds, "archived", "user", "Arquivamento em lote")
       return NextResponse.json({
         success: true,
         action,

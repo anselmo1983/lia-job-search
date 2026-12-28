@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "@/lib/auth/server"
-import { getDb } from "@/lib/db"
+import { getById } from "@/lib/db/adapter-client"
+import { getProfileRow } from "@/lib/db/profile-sync"
 import { CandidateProfileSchema } from "@/lib/db/profile-schema"
 import { createCompiledResume, listCompiledResumes } from "@/lib/db/resume-repository"
 import { compileResumeDocument } from "@/lib/services/resume-compiler"
@@ -10,7 +11,7 @@ export async function GET() {
     const session = await getServerSession()
     const userId = session?.user?.id || "local-user"
 
-    const resumes = listCompiledResumes(userId)
+    const resumes = await listCompiledResumes(userId)
     return NextResponse.json({ resumes })
   } catch (error: any) {
     return NextResponse.json(
@@ -29,10 +30,7 @@ export async function POST(request: Request) {
     const { jobId, customTitle } = body
 
     // Obter perfil do usuário
-    const db = getDb()
-    const profileRow = db.prepare("SELECT structured_json FROM profile WHERE user_id = ?").get(userId) as
-      | { structured_json: string }
-      | undefined
+    const profileRow = await getProfileRow(userId)
 
     if (!profileRow || !profileRow.structured_json) {
       return NextResponse.json(
@@ -47,9 +45,7 @@ export async function POST(request: Request) {
     // Se um jobId for fornecido, buscar contexto da vaga
     let targetJob = undefined
     if (jobId) {
-      const jobRow = db
-        .prepare("SELECT id, title, company, description FROM jobs WHERE id = ?")
-        .get(jobId) as { id: string; title: string; company: string; description: string } | undefined
+      const jobRow = await getById("jobs", jobId) as any
 
       if (jobRow) {
         targetJob = {
@@ -68,7 +64,7 @@ export async function POST(request: Request) {
     }
 
     // Salvar no repositório
-    const result = createCompiledResume(
+    const result = await createCompiledResume(
       userId,
       compiledDoc,
       session?.user?.email || "user",

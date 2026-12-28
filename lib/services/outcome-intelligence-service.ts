@@ -1,102 +1,76 @@
-import { getDb } from "@/lib/db"
+import { getById, insert, list, patch, query } from "@/lib/db/adapter-client"
 
 export interface FunnelMetrics {
-  totalJobsDiscovered: number
-  totalApplications: number
-  totalApplied: number
-  totalInterviews: number
-  totalOffers: number
-  totalRejected: number
-  responseRatePct: number
-  interviewConversionRatePct: number
-  offerConversionRatePct: number
-  averageResponseTimeDays: number
+  totalJobsDiscovered: number; totalApplications: number; totalApplied: number
+  totalInterviews: number; totalOffers: number; totalRejected: number
+  responseRatePct: number; interviewConversionRatePct: number
+  offerConversionRatePct: number; averageResponseTimeDays: number
 }
 
-export function recordApplicationOutcome(
+export async function recordApplicationOutcome(
   applicationId: string,
   newStatus: "interview" | "rejected" | "offer",
   notes?: string
-): boolean {
-  const db = getDb()
-  const app = db.prepare("SELECT * FROM applications WHERE id = ?").get(applicationId) as any
+): Promise<boolean> {
+  const app = await getById("applications", applicationId)
   if (!app) return false
-
-  const prevStatus = app.status
-
-  db.prepare(`
-    UPDATE applications
-    SET status = ?, notes = COALESCE(?, notes), updated_at = datetime('now')
-    WHERE id = ?
-  `).run(newStatus, notes || null, applicationId)
-
-  // Registra evento de alteração de desfecho
-  const eventId = crypto.randomUUID()
-  db.prepare(`
-    INSERT INTO application_events (id, application_id, event_type, from_status, to_status, metadata_json, created_at)
-    VALUES (?, ?, 'OUTCOME_UPDATED', ?, ?, ?, datetime('now'))
-  `).run(eventId, applicationId, prevStatus, newStatus, JSON.stringify({ notes }))
-
-  // Atualiza vaga correspondente se virar proposta ou entrevista
+  const prevStatus = app.status as string
+  await patch("applications", applicationId, {
+    status: newStatus, ...(notes ? { notes } : {}),
+  })
+  await insert("events", {
+    id: crypto.randomUUID(), application_id: applicationId,
+    event_type: "OUTCOME_UPDATED", from_status: prevStatus,
+    to_status: newStatus, metadata_json: JSON.stringify({ notes }),
+  })
   if (newStatus === "interview" || newStatus === "offer") {
-    db.prepare("UPDATE jobs SET status = ?, updated_at = datetime('now') WHERE id = ?").run(newStatus, app.job_id)
+    await patch("jobs", app.job_id as string, { status: newStatus })
   }
-
   return true
 }
 
-export function computeFunnelAnalytics(userId: string): FunnelMetrics {
-  const db = getDb()
-
-  const totalJobs = (db.prepare("SELECT COUNT(*) as cnt FROM jobs").get() as any)?.cnt || 0
-
-  const apps = db.prepare("SELECT * FROM applications WHERE user_id = ?").all(userId) as any[]
+export async function computeFunnelAnalytics(userId: string): Promise<FunnelMetrics> {
+  const { total: totalJobs } = await query("jobs", { limit: 1 })
+  const apps = await list("applications", {
+    filters: [{ col: "user_id", op: "eq", value: userId }],
+  }) as any[]
 
   const totalApplications = apps.length
-  const totalApplied = apps.filter((a) => a.status === "applied" || a.status === "interview" || a.status === "offer" || a.status === "rejected").length
+  const totalApplied = apps.filter((a) => ["applied","interview","offer","rejected"].includes(a.status)).length
   const totalInterviews = apps.filter((a) => a.status === "interview" || a.status === "offer").length
   const totalOffers = apps.filter((a) => a.status === "offer").length
   const totalRejected = apps.filter((a) => a.status === "rejected").length
-
   const responsesCount = totalInterviews + totalOffers + totalRejected
   const responseRatePct = totalApplied > 0 ? Math.round((responsesCount / totalApplied) * 100) : 0
   const interviewConversionRatePct = totalApplied > 0 ? Math.round((totalInterviews / totalApplied) * 100) : 0
   const offerConversionRatePct = totalInterviews > 0 ? Math.round((totalOffers / totalInterviews) * 100) : 0
 
-  // Cálculo de tempo médio de resposta
-  let totalDaysSum = 0
-  let measuredCount = 0
-
-  for (const app of apps) {
-    if (app.applied_at) {
-      const firstResponse = db.prepare(`
-        SELECT created_at FROM application_events
-        WHERE application_id = ? AND event_type = 'OUTCOME_UPDATED'
-        ORDER BY created_at ASC LIMIT 1
-      `).get(app.id) as any
-
-      if (firstResponse?.created_at) {
-        const appliedDate = new Date(app.applied_at).getTime()
-        const responseDate = new Date(firstResponse.created_at).getTime()
-        const diffDays = Math.max(0, (responseDate - appliedDate) / (1000 * 60 * 60 * 24))
-        totalDaysSum += diffDays
-        measuredCount++
+  // Primeiro OUTCOME_UPDATED por application, numa query so (era N+1).
+  let totalDaysSum = 0, measuredCount = 0
+  const applied = apps.filter((a) => a.applied_at)
+  if (applied.length > 0) {
+    const events = await list("events", {
+      filters: [
+        { col: "application_id", op: "in", value: applied.map((a) => a.id) },
+        { col: "event_type", op: "eq", value: "OUTCOME_UPDATED" },
+      ],
+      order: "created_at", dir: "asc",
+    }) as any[]
+    const firstByApp = new Map<string, string>()
+    for (const e of events) if (!firstByApp.has(e.application_id)) firstByApp.set(e.application_id, e.created_at)
+    for (const app of applied) {
+      const firstResponse = firstByApp.get(app.id)
+      if (firstResponse) {
+        const diffDays = Math.max(0, (new Date(firstResponse).getTime() - new Date(app.applied_at).getTime()) / 86400000)
+        totalDaysSum += diffDays; measuredCount++
       }
     }
   }
 
-  const averageResponseTimeDays = measuredCount > 0 ? Number((totalDaysSum / measuredCount).toFixed(1)) : 0
-
   return {
-    totalJobsDiscovered: totalJobs,
-    totalApplications,
-    totalApplied,
-    totalInterviews,
-    totalOffers,
-    totalRejected,
-    responseRatePct,
-    interviewConversionRatePct,
-    offerConversionRatePct,
-    averageResponseTimeDays,
+    totalJobsDiscovered: totalJobs, totalApplications, totalApplied,
+    totalInterviews, totalOffers, totalRejected, responseRatePct,
+    interviewConversionRatePct, offerConversionRatePct,
+    averageResponseTimeDays: measuredCount > 0 ? Number((totalDaysSum / measuredCount).toFixed(1)) : 0,
   }
 }

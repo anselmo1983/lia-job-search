@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth"
 import { headers } from "next/headers"
 import { NextResponse } from "next/server"
 
-import { getDb } from "@/lib/db"
+import { getAuthDb } from "@/lib/db"
 import { COOKIE_PREFIX, getAuthBaseURL, hasGoogleOAuthCredentials } from "@/lib/auth/config"
 import { logger } from "@/lib/logging"
 
@@ -58,7 +58,7 @@ export const auth = betterAuth({
     process.env.BETTER_AUTH_SECRET ||
     process.env.AUTH_SECRET ||
     "lia-job-search-default-secret-change-in-production-32chars",
-  database: getDb(),
+  database: getAuthDb(),
   session: {
     expiresIn: 60 * 60 * 24 * 30, // 30 dias
     updateAge: 60 * 60 * 24, // Sliding update após 1 dia

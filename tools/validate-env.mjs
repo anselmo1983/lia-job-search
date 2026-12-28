@@ -77,6 +77,11 @@ const ENV_VARS = [
     description: "Public base URL for OAuth callbacks (auto-derived from VERCEL_URL if unset)",
   },
   {
+    name: "LJS_ADAPTER_URL",
+    required: false,
+    description: "Adapter CT223 p/ dominio no Supabase (default http://172.17.0.1:3101)",
+  },
+  {
     name: "LJS_AUTH_ALLOWED_EMAILS",
     required: false,
     description: "Comma-separated email allowlist (single-user mode)",

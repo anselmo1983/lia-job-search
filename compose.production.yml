@@ -11,6 +11,8 @@ services:
       HOSTNAME: 0.0.0.0
       LIA_DATA_DIR: /app/data
       APP_COMMIT: ${APP_COMMIT:-}
+      # Dominio no Supabase CT238 via adapter CT223 (bridge docker)
+      LJS_ADAPTER_URL: ${LJS_ADAPTER_URL:-http://172.17.0.1:3101}
       BIFROST_BASE_URL: ${BIFROST_BASE_URL:-http://127.0.0.1:3000}
       BIFROST_VIRTUAL_KEY: ${BIFROST_VIRTUAL_KEY:-fake-vk}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-fake-id}

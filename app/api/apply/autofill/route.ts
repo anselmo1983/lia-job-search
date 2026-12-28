@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "@/lib/auth/server"
-import { getProfileSync } from "@/lib/db/profile-sync"
+import { getCandidateProfile } from "@/lib/db/profile-sync"
 import {
   autoFillFormSchema,
   detectFormFields,
@@ -10,7 +10,7 @@ import {
 export async function POST(request: Request) {
   try {
     const session = await getServerSession()
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
 
     if (!profile) {
       return NextResponse.json(

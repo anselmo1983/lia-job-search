@@ -1,5 +1,5 @@
 import { CandidateProfile, getProfileSkillsList } from "@/lib/db/profile-schema"
-import { getDb } from "@/lib/db"
+import { getById, list, patch } from "@/lib/db/adapter-client"
 
 export interface SubScores {
   skillScore: number
@@ -198,88 +198,46 @@ export function calculateJobFit(job: JobInput, profile: CandidateProfile): FitRe
   }
 }
 
-export function evaluateAndSaveJobFit(jobId: string, profile: CandidateProfile): FitResult | null {
-  const db = getDb()
-  const jobRow = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as any
+async function saveFit(jobId: string, fitResult: FitResult): Promise<void> {
+  await patch("jobs", jobId, {
+    score: fitResult.score, fit: fitResult.fit,
+    strengths: JSON.stringify(fitResult.strengths),
+    gaps: JSON.stringify(fitResult.gaps), reasoning: fitResult.reasoning,
+  })
+}
+
+export async function evaluateAndSaveJobFit(jobId: string, profile: CandidateProfile): Promise<FitResult | null> {
+  const jobRow: any = await getById("jobs", jobId)
   if (!jobRow) return null
-
-  const fitResult = calculateJobFit(
-    {
-      title: jobRow.title,
-      description: jobRow.description || "",
-      company: jobRow.company,
-      location: jobRow.location,
-    },
-    profile
-  )
-
-  db.prepare(`
-    UPDATE jobs
-    SET score = ?, fit = ?, strengths = ?, gaps = ?, reasoning = ?, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(
-    fitResult.score,
-    fitResult.fit,
-    JSON.stringify(fitResult.strengths),
-    JSON.stringify(fitResult.gaps),
-    fitResult.reasoning,
-    jobId
-  )
-
+  const fitResult = calculateJobFit({
+    title: jobRow.title, description: jobRow.description || "",
+    company: jobRow.company, location: jobRow.location,
+  }, profile)
+  await saveFit(jobId, fitResult)
   return fitResult
 }
 
-export function batchEvaluateJobs(
-  jobIds?: string[],
-  profile?: CandidateProfile
-): { evaluatedCount: number; results: Array<{ jobId: string; fitResult: FitResult }> } {
-  const db = getDb()
+export async function batchEvaluateJobs(
+  jobIds?: string[], profile?: CandidateProfile
+): Promise<{ evaluatedCount: number; results: Array<{ jobId: string; fitResult: FitResult }> }> {
   if (!profile) {
-    const { getProfileSync } = require("@/lib/db/profile-sync")
-    profile = getProfileSync()
+    const { getCandidateProfile } = await import("@/lib/db/profile-sync")
+    profile = (await getCandidateProfile()) ?? undefined
   }
+  if (!profile) return { evaluatedCount: 0, results: [] }
 
-  if (!profile) {
-    return { evaluatedCount: 0, results: [] }
-  }
-
-  let jobRows: any[] = []
-  if (jobIds && jobIds.length > 0) {
-    const placeholders = jobIds.map(() => "?").join(",")
-    jobRows = db.prepare(`SELECT * FROM jobs WHERE id IN (${placeholders})`).all(...jobIds)
-  } else {
-    jobRows = db.prepare("SELECT * FROM jobs ORDER BY created_at DESC").all()
-  }
+  const jobRows: any[] = jobIds && jobIds.length > 0
+    ? await list("jobs", { filters: [{ col: "id", op: "in", value: jobIds }] })
+    : await list("jobs", { order: "created_at", dir: "desc" })
 
   const results: Array<{ jobId: string; fitResult: FitResult }> = []
-
   for (const jobRow of jobRows) {
-    const fitResult = calculateJobFit(
-      {
-        title: jobRow.title,
-        description: jobRow.description || "",
-        company: jobRow.company,
-        location: jobRow.location,
-      },
-      profile
-    )
-
-    db.prepare(`
-      UPDATE jobs
-      SET score = ?, fit = ?, strengths = ?, gaps = ?, reasoning = ?, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(
-      fitResult.score,
-      fitResult.fit,
-      JSON.stringify(fitResult.strengths),
-      JSON.stringify(fitResult.gaps),
-      fitResult.reasoning,
-      jobRow.id
-    )
-
+    const fitResult = calculateJobFit({
+      title: jobRow.title, description: jobRow.description || "",
+      company: jobRow.company, location: jobRow.location,
+    }, profile)
+    await saveFit(jobRow.id, fitResult)
     results.push({ jobId: jobRow.id, fitResult })
   }
-
   return { evaluatedCount: results.length, results }
 }
-

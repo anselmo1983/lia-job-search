@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server"
-import { getDb } from "@/lib/db"
-import { getProfileSync } from "@/lib/db/profile-sync"
+import { list } from "@/lib/db/adapter-client"
+import { getCandidateProfile } from "@/lib/db/profile-sync"
 import { analyzeCandidateSkillGapsWithAI } from "@/lib/services/upskill-service"
 
 export async function GET() {
   try {
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
     if (!profile) {
       return NextResponse.json(
         { error: "Perfil do candidato não encontrado para análise de upskilling" },
@@ -13,10 +13,7 @@ export async function GET() {
       )
     }
 
-    const db = getDb()
-    const jobs = db
-      .prepare("SELECT title, company, description FROM jobs")
-      .all() as Array<{ title: string; company: string; description: string }>
+    const jobs = await list("jobs") as Array<{ title: string; company: string; description: string }>
 
     const upskillReport = await analyzeCandidateSkillGapsWithAI(profile, jobs)
 

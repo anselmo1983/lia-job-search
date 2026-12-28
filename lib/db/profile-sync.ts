@@ -1,6 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
-import { getDb } from "@/lib/db"
+import { first, list, upsert } from "@/lib/db/adapter-client"
 import { dataPath } from "@/lib/runtime/data-directory"
 import { CandidateProfile, CandidateProfileSchema } from "@/lib/db/profile-schema"
 
@@ -151,56 +151,29 @@ function updateFileSection(filePath: string, newSection: string): void {
 
 export async function syncCandidateProfile(userId: string, rawProfile: unknown): Promise<CandidateProfile> {
   const profile = CandidateProfileSchema.parse(rawProfile)
-  const db = getDb()
-
   const structuredJson = JSON.stringify(profile, null, 2)
   const summary = profile.identity.summary || `${profile.identity.fullName} - ${profile.identity.headline}`
 
-  // 1. Atualiza SQLite
-  const existing = db.prepare("SELECT id FROM profile WHERE user_id = ?").get(userId)
-  if (existing) {
-    db.prepare(`
-      UPDATE profile 
-      SET full_name = ?, email = ?, phone = ?, location = ?, headline = ?, summary = ?, linkedin_url = ?, github_url = ?, structured_json = ?, updated_at = datetime('now')
-      WHERE user_id = ?
-    `).run(
-      profile.identity.fullName,
-      profile.identity.email,
-      profile.identity.phone,
-      profile.identity.location,
-      profile.identity.headline,
-      summary,
-      profile.identity.linkedinUrl,
-      profile.identity.githubUrl,
-      structuredJson,
-      userId
-    )
-  } else {
-    db.prepare(`
-      INSERT INTO profile (id, user_id, full_name, email, phone, location, headline, summary, linkedin_url, github_url, structured_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      crypto.randomUUID(),
-      userId,
-      profile.identity.fullName,
-      profile.identity.email,
-      profile.identity.phone,
-      profile.identity.location,
-      profile.identity.headline,
-      summary,
-      profile.identity.linkedinUrl,
-      profile.identity.githubUrl,
-      structuredJson
-    )
-  }
+  // 1. Upsert no Supabase via adapter (conflito em user_id, id estavel)
+  await upsert("profile", {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    full_name: profile.identity.fullName,
+    email: profile.identity.email,
+    phone: profile.identity.phone,
+    location: profile.identity.location,
+    headline: profile.identity.headline,
+    summary,
+    linkedin_url: profile.identity.linkedinUrl,
+    github_url: profile.identity.githubUrl,
+    structured_json: structuredJson,
+  }, ["user_id"], { updateCols: ["full_name","email","phone","location","headline","summary","linkedin_url","github_url","structured_json"] })
 
   // 2. Grava JSON em data/profile/profile.json
   try {
     const jsonPath = dataPath("profile", "profile.json")
     const dir = path.dirname(jsonPath)
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
-    }
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(jsonPath, structuredJson, "utf-8")
   } catch (err) {
     console.error("Falha ao salvar profile.json:", err)
@@ -208,35 +181,33 @@ export async function syncCandidateProfile(userId: string, rawProfile: unknown):
 
   // 3. Sincroniza arquivos Markdown (CLAUDE.md e 01-candidate-profile.md)
   const markdownSection = renderClaudeMdSection(profile)
-  const rootClaudeMd = path.join(process.cwd(), "CLAUDE.md")
-  const agentProfileMd = path.join(process.cwd(), ".claude", "skills", "job-application-assistant", "01-candidate-profile.md")
-
-  updateFileSection(rootClaudeMd, markdownSection)
-  updateFileSection(agentProfileMd, markdownSection)
+  updateFileSection(path.join(process.cwd(), "CLAUDE.md"), markdownSection)
+  updateFileSection(path.join(process.cwd(), ".claude", "skills", "job-application-assistant", "01-candidate-profile.md"), markdownSection)
 
   return profile
 }
 
-export function getProfileSync(): CandidateProfile | null {
+/** Perfil mais recente (adapter) com fallback p/ profile.json local. */
+export async function getCandidateProfile(): Promise<CandidateProfile | null> {
   try {
-    const db = getDb()
-    const row = db.prepare("SELECT structured_json FROM profile ORDER BY updated_at DESC LIMIT 1").get() as
-      | { structured_json: string }
-      | undefined
-
-    if (row?.structured_json) {
-      return CandidateProfileSchema.parse(JSON.parse(row.structured_json))
+    const rows = await list("profile", { order: "updated_at", dir: "desc", limit: 1 })
+    const structured = rows[0]?.structured_json
+    if (typeof structured === "string" && structured) {
+      return CandidateProfileSchema.parse(JSON.parse(structured))
     }
   } catch {}
 
   try {
     const jsonPath = dataPath("profile", "profile.json")
     if (fs.existsSync(jsonPath)) {
-      const content = fs.readFileSync(jsonPath, "utf-8")
-      return CandidateProfileSchema.parse(JSON.parse(content))
+      return CandidateProfileSchema.parse(JSON.parse(fs.readFileSync(jsonPath, "utf-8")))
     }
   } catch {}
 
   return null
 }
 
+/** Linha crua do profile por user_id (rotas que leem structured_json/summary). */
+export async function getProfileRow(userId: string): Promise<Record<string, any> | null> {
+  return first("profile", [{ col: "user_id", op: "eq", value: userId }])
+}

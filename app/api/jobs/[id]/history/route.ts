@@ -8,7 +8,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       return NextResponse.json({ error: "ID da vaga é obrigatório." }, { status: 400 })
     }
 
-    const history = getJobTransitionHistory(id)
+    const history = await getJobTransitionHistory(id)
     return NextResponse.json({ history })
   } catch (err: any) {
     console.error("Erro ao buscar histórico da vaga:", err)
@@ -26,7 +26,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       return NextResponse.json({ error: "toStatus é obrigatório." }, { status: 400 })
     }
 
-    const res = transitionJobStatus(id, toStatus, actor || "user", notes)
+    const res = await transitionJobStatus(id, toStatus, actor || "user", notes)
     return NextResponse.json({ success: true, transition: res })
   } catch (err: any) {
     console.error("Erro ao atualizar transição da vaga:", err)

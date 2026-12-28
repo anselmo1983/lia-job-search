@@ -11,7 +11,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const interview = getInterview(id)
+    const interview = await getInterview(id)
     if (!interview) {
       return NextResponse.json({ error: "Entrevista não encontrada" }, { status: 404 })
     }
@@ -32,7 +32,7 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json().catch(() => ({}))
 
-    const updated = updateInterview(id, body)
+    const updated = await updateInterview(id, body)
     if (!updated) {
       return NextResponse.json({ error: "Entrevista não encontrada" }, { status: 404 })
     }
@@ -52,7 +52,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
-    const success = deleteInterview(id)
+    const success = await deleteInterview(id)
     if (!success) {
       return NextResponse.json({ error: "Entrevista não encontrada" }, { status: 404 })
     }

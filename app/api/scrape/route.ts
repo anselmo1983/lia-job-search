@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { readFileSync, existsSync } from "fs"
 import { dataPath } from "@/lib/runtime/data-directory"
 import { requireSession, getServerSession } from "@/lib/auth/server"
-import { getDb } from "@/lib/db"
+import { getProfileRow } from "@/lib/db/profile-sync"
 import { runMultiSourceDiscovery } from "@/lib/services/discovery-service"
 
 export async function POST(request: Request) {
@@ -22,8 +22,7 @@ export async function POST(request: Request) {
       try {
         const session = await getServerSession()
         if (session?.user?.id) {
-          const db = getDb()
-          const profileRow = db.prepare("SELECT * FROM profile WHERE user_id = ?").get(session.user.id) as any
+          const profileRow = await getProfileRow(session.user.id)
           if (profileRow?.structured_json) {
             const parsed = JSON.parse(profileRow.structured_json)
             query = parsed.identity?.headline || parsed.targetPreferences?.targetRoles?.[0] || (Array.isArray(parsed.skills?.primary) ? parsed.skills.primary.join(" ") : parsed.skills?.primary) || ""

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "@/lib/auth/server"
-import { getProfileSync } from "@/lib/db/profile-sync"
+import { getCandidateProfile } from "@/lib/db/profile-sync"
 import { compileCoverLetterDocument } from "@/lib/services/cover-letter-compiler"
 import { renderCoverLetterToHtml, renderCoverLetterToLatex } from "@/lib/services/resume-renderer"
 
 export async function POST(request: Request) {
   try {
     const session = await getServerSession()
-    const profile = getProfileSync()
+    const profile = await getCandidateProfile()
 
     if (!profile) {
       return NextResponse.json(

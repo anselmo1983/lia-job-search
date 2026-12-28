@@ -5,7 +5,8 @@ import path from "node:path"
 import { bifrostChat } from "@/lib/inference/bifrost"
 import { dataPath, writeAtomic } from "@/lib/runtime/data-directory"
 import { requireSession, getServerSession } from "@/lib/auth/server"
-import { getDb } from "@/lib/db"
+import { first, patch } from "@/lib/db/adapter-client"
+import { getProfileRow } from "@/lib/db/profile-sync"
 
 const jobsPath = dataPath("job_scraper", "seen_jobs.json")
 const profilePath = dataPath("profile", "profile.json")
@@ -105,8 +106,7 @@ function canonicalJobUrl(input: string): string {
 async function loadPersistedProfile(userId?: string): Promise<string> {
   if (userId) {
     try {
-      const db = getDb()
-      const profileRow = db.prepare("SELECT * FROM profile WHERE user_id = ?").get(userId) as any
+      const profileRow = await getProfileRow(userId)
       if (profileRow?.structured_json) {
         return profileRow.structured_json
       }
@@ -260,27 +260,21 @@ export async function POST(request: Request) {
     }
 
     try {
-      const db = getDb()
-      const updateStmt = db.prepare(`
-        UPDATE jobs
-        SET score = ?, fit = ?, reasoning = ?, strengths = ?, gaps = ?, status = 'ranked', updated_at = datetime('now')
-        WHERE id = ? OR external_id = ? OR source_url = ?
-      `)
-
+      // WHERE id OR external_id OR source_url = 3 lookups + patch por id
       for (const ranking of rankings) {
-        updateStmt.run(
-          ranking.score,
-          ranking.verdict,
-          ranking.reasoning,
-          JSON.stringify(ranking.strengths),
-          JSON.stringify(ranking.gaps),
-          ranking.id,
-          ranking.id,
-          ranking.id
-        )
+        const job = (await first("jobs", [{ col: "id", op: "eq", value: ranking.id }]))
+          ?? (await first("jobs", [{ col: "external_id", op: "eq", value: ranking.id }]))
+          ?? (await first("jobs", [{ col: "source_url", op: "eq", value: ranking.id }]))
+        if (!job) continue
+        await patch("jobs", job.id as string, {
+          score: ranking.score, fit: ranking.verdict,
+          reasoning: ranking.reasoning,
+          strengths: JSON.stringify(ranking.strengths),
+          gaps: JSON.stringify(ranking.gaps), status: "ranked",
+        })
       }
     } catch (dbErr) {
-      console.error("Erro ao atualizar rankings no SQLite:", dbErr)
+      console.error("Erro ao atualizar rankings via adapter:", dbErr)
     }
 
     try {

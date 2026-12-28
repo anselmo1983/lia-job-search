@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db"
+import { getById, insert, list, patch, remove } from "@/lib/db/adapter-client"
 import { CandidateProfile } from "@/lib/db/profile-schema"
 import { extractJobKeywords } from "@/lib/services/tailoring-engine"
 
@@ -127,146 +127,73 @@ export function generateInterviewPrepGuide(
   }
 }
 
-export function createInterview(
+function rowToInterview(r: any): InterviewItem {
+  return {
+    id: r.id, userId: r.user_id, jobId: r.job_id || undefined,
+    company: r.company, role: r.role, interviewType: r.interview_type,
+    scheduledAt: r.scheduled_at, locationOrLink: r.location_or_link || "",
+    status: r.status, notes: r.notes || "",
+    prepGuide: r.prep_guide_json ? JSON.parse(r.prep_guide_json) : undefined,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  }
+}
+
+export async function createInterview(
   userId: string,
   data: {
-    jobId?: string
-    company: string
-    role: string
-    interviewType?: InterviewItem["interviewType"]
-    scheduledAt: string
-    locationOrLink?: string
-    notes?: string
-    prepGuide?: InterviewPrepGuide
+    jobId?: string; company: string; role: string
+    interviewType?: InterviewItem["interviewType"]; scheduledAt: string
+    locationOrLink?: string; notes?: string; prepGuide?: InterviewPrepGuide
   }
-): InterviewItem {
-  const db = getDb()
-  const id = crypto.randomUUID()
+): Promise<InterviewItem> {
   const now = new Date().toISOString()
-
   const item: InterviewItem = {
-    id,
-    userId,
-    jobId: data.jobId,
-    company: data.company,
-    role: data.role,
+    id: crypto.randomUUID(), userId, jobId: data.jobId,
+    company: data.company, role: data.role,
     interviewType: data.interviewType || "technical",
-    scheduledAt: data.scheduledAt,
-    locationOrLink: data.locationOrLink || "",
-    status: "scheduled",
-    notes: data.notes || "",
-    prepGuide: data.prepGuide,
-    createdAt: now,
-    updatedAt: now,
+    scheduledAt: data.scheduledAt, locationOrLink: data.locationOrLink || "",
+    status: "scheduled", notes: data.notes || "", prepGuide: data.prepGuide,
+    createdAt: now, updatedAt: now,
   }
-
-  db.prepare(`
-    INSERT INTO interviews (id, user_id, job_id, company, role, interview_type, scheduled_at, location_or_link, status, notes, prep_guide_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-  `).run(
-    item.id,
-    item.userId,
-    item.jobId || null,
-    item.company,
-    item.role,
-    item.interviewType,
-    item.scheduledAt,
-    item.locationOrLink,
-    item.status,
-    item.notes,
-    item.prepGuide ? JSON.stringify(item.prepGuide) : null
-  )
-
+  await insert("interviews", {
+    id: item.id, user_id: item.userId, job_id: item.jobId || null,
+    company: item.company, role: item.role, interview_type: item.interviewType,
+    scheduled_at: item.scheduledAt, location_or_link: item.locationOrLink,
+    status: item.status, notes: item.notes,
+    prep_guide_json: item.prepGuide ? JSON.stringify(item.prepGuide) : null,
+  })
   return item
 }
 
-export function listInterviews(userId: string): InterviewItem[] {
-  const db = getDb()
-  const rows = db
-    .prepare(
-      "SELECT id, user_id as userId, job_id as jobId, company, role, interview_type as interviewType, scheduled_at as scheduledAt, location_or_link as locationOrLink, status, notes, prep_guide_json as prepGuideJson, created_at as createdAt, updated_at as updatedAt FROM interviews WHERE user_id = ? ORDER BY scheduled_at ASC"
-    )
-    .all(userId) as any[]
-
-  return rows.map((r) => ({
-    id: r.id,
-    userId: r.userId,
-    jobId: r.jobId || undefined,
-    company: r.company,
-    role: r.role,
-    interviewType: r.interviewType,
-    scheduledAt: r.scheduledAt,
-    locationOrLink: r.locationOrLink || "",
-    status: r.status,
-    notes: r.notes || "",
-    prepGuide: r.prepGuideJson ? JSON.parse(r.prepGuideJson) : undefined,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  }))
+export async function listInterviews(userId: string): Promise<InterviewItem[]> {
+  const rows = await list("interviews", {
+    filters: [{ col: "user_id", op: "eq", value: userId }],
+    order: "scheduled_at", dir: "asc",
+  })
+  return rows.map(rowToInterview)
 }
 
-export function getInterview(id: string): InterviewItem | null {
-  const db = getDb()
-  const row = db
-    .prepare(
-      "SELECT id, user_id as userId, job_id as jobId, company, role, interview_type as interviewType, scheduled_at as scheduledAt, location_or_link as locationOrLink, status, notes, prep_guide_json as prepGuideJson, created_at as createdAt, updated_at as updatedAt FROM interviews WHERE id = ?"
-    )
-    .get(id) as any
-
-  if (!row) return null
-
-  return {
-    id: row.id,
-    userId: row.userId,
-    jobId: row.jobId || undefined,
-    company: row.company,
-    role: row.role,
-    interviewType: row.interviewType,
-    scheduledAt: row.scheduledAt,
-    locationOrLink: row.locationOrLink || "",
-    status: row.status,
-    notes: row.notes || "",
-    prepGuide: row.prepGuideJson ? JSON.parse(row.prepGuideJson) : undefined,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  }
+export async function getInterview(id: string): Promise<InterviewItem | null> {
+  const row = await getById("interviews", id)
+  return row ? rowToInterview(row) : null
 }
 
-export function updateInterview(
-  id: string,
-  updates: Partial<InterviewItem>
-): InterviewItem | null {
-  const db = getDb()
-  const current = getInterview(id)
+export async function updateInterview(
+  id: string, updates: Partial<InterviewItem>
+): Promise<InterviewItem | null> {
+  const current = await getInterview(id)
   if (!current) return null
-
-  const updated: InterviewItem = {
-    ...current,
-    ...updates,
-    updatedAt: new Date().toISOString(),
-  }
-
-  db.prepare(`
-    UPDATE interviews
-    SET company = ?, role = ?, interview_type = ?, scheduled_at = ?, location_or_link = ?, status = ?, notes = ?, prep_guide_json = ?, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(
-    updated.company,
-    updated.role,
-    updated.interviewType,
-    updated.scheduledAt,
-    updated.locationOrLink || "",
-    updated.status,
-    updated.notes || "",
-    updated.prepGuide ? JSON.stringify(updated.prepGuide) : null,
-    id
-  )
-
+  const updated: InterviewItem = { ...current, ...updates, updatedAt: new Date().toISOString() }
+  await patch("interviews", id, {
+    company: updated.company, role: updated.role,
+    interview_type: updated.interviewType, scheduled_at: updated.scheduledAt,
+    location_or_link: updated.locationOrLink || "", status: updated.status,
+    notes: updated.notes || "",
+    prep_guide_json: updated.prepGuide ? JSON.stringify(updated.prepGuide) : null,
+  })
   return updated
 }
 
-export function deleteInterview(id: string): boolean {
-  const db = getDb()
-  const res = db.prepare("DELETE FROM interviews WHERE id = ?").run(id)
-  return res.changes > 0
+export async function deleteInterview(id: string): Promise<boolean> {
+  return remove("interviews", id)
 }

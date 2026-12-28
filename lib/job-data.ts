@@ -75,16 +75,22 @@ function parseCsv(input: string): string[][] {
 
 export async function getApplications(): Promise<Application[]> {
   try {
-    const { getDb } = await import("./db")
-    const db = getDb()
-    const rows = db.prepare(`
-      SELECT a.created_at as date, j.company, 'Tech' as sector, j.title as role, 'Full-time' as roleType,
-             a.source as channel, a.status, '' as contactPerson, j.fit as fitRating, a.notes,
-             '' as cvFile, '' as coverLetterFile, a.source
-      FROM applications a
-      LEFT JOIN jobs j ON a.job_id = j.id
-      ORDER BY a.created_at DESC
-    `).all() as Application[]
+    // Join applications x jobs em memoria (2 queries no adapter).
+    const { list } = await import("./db/adapter-client")
+    const [apps, jobs] = await Promise.all([
+      list("applications", { order: "created_at", dir: "desc" }) as Promise<any[]>,
+      list("jobs") as Promise<any[]>,
+    ])
+    const jobById = new Map(jobs.map((j) => [j.id, j]))
+    const rows: Application[] = apps.map((a) => {
+      const j = jobById.get(a.job_id)
+      return {
+        date: a.created_at, company: j?.company ?? "", sector: "Tech",
+        role: j?.title ?? "", roleType: "Full-time", channel: a.source,
+        status: a.status, contactPerson: "", fitRating: j?.fit ?? "",
+        notes: a.notes, cvFile: "", coverLetterFile: "", source: a.source,
+      }
+    })
 
     if (rows.length > 0) return rows
 
@@ -93,18 +99,12 @@ export async function getApplications(): Promise<Application[]> {
     const [header = [], ...csvRows] = parseCsv(content)
     const value = (row: string[], name: string) => row[header.indexOf(name)]?.trim() ?? ""
     return csvRows.map((row) => ({
-      date: value(row, "date"),
-      company: value(row, "company"),
-      sector: value(row, "sector"),
-      role: value(row, "role"),
-      roleType: value(row, "role_type"),
-      channel: value(row, "channel"),
-      status: value(row, "status"),
-      contactPerson: value(row, "contact_person"),
-      fitRating: value(row, "fit_rating"),
-      notes: value(row, "notes"),
-      cvFile: value(row, "cv_file"),
-      coverLetterFile: value(row, "cover_letter_file"),
+      date: value(row, "date"), company: value(row, "company"),
+      sector: value(row, "sector"), role: value(row, "role"),
+      roleType: value(row, "role_type"), channel: value(row, "channel"),
+      status: value(row, "status"), contactPerson: value(row, "contact_person"),
+      fitRating: value(row, "fit_rating"), notes: value(row, "notes"),
+      cvFile: value(row, "cv_file"), coverLetterFile: value(row, "cover_letter_file"),
       source: value(row, "source"),
     }))
   } catch {
@@ -130,9 +130,8 @@ function normalizeJobs(data: unknown): Array<Record<string, unknown>> {
 
 export async function getJobs(): Promise<Job[]> {
   try {
-    const { getDb } = await import("./db")
-    const db = getDb()
-    const rows = db.prepare("SELECT * FROM jobs ORDER BY discovered_at DESC").all() as any[]
+    const { list } = await import("./db/adapter-client")
+    const rows = await list("jobs", { order: "discovered_at", dir: "desc" }) as any[]
 
     if (rows.length > 0) {
       return rows.map((job, index) => ({
